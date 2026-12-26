@@ -1,6 +1,6 @@
 [package]
 name = "sectxtlib"
-version = "0.5.0"
+version = "0.6.0"
 authors = ["eikendev"]
 edition = "2024"
 rust-version = "1.85" # Required by edition 2024.
@@ -12,13 +12,13 @@ license = "ISC"
 [features]
 default = ["valuable"]
 # Implements `serde::Serialize` for all public types.
-serde = ["dep:serde", "chrono/serde", "iri-string/serde", "oxilangtag/serialize"]
+serde = ["dep:serde", "jiff/serde", "iri-string/serde", "oxilangtag/serialize"]
 # Implements `valuable::Valuable` for all public types, for structured logging with `tracing`.
 valuable = ["dep:valuable"]
 
 [dependencies]
-chrono = "0.4.20"
 iri-string = "0.7.12"
+jiff = { version = "1.0", default-features = false, features = ["std"] }
 nom = "8"
 oxilangtag = "0.1.6"
 serde = { version = "1.0", features = ["derive"], optional = true }

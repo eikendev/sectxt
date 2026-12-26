@@ -1,6 +1,6 @@
-use super::parse_error::ParseError;
-use chrono::{DateTime, Utc};
+use super::parse_error::{DatetimeError, ParseError};
 use iri_string::types::IriString;
+use jiff::{Timestamp, fmt::temporal::Pieces, tz::Offset};
 use oxilangtag::LanguageTag;
 use std::cmp::Ordering;
 use std::fmt;
@@ -92,12 +92,67 @@ pub struct EncryptionField {
 }
 IriStringImpl!(EncryptionField, "Encryption");
 
+/// Parses an [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) date and time.
+fn parse_datetime(text: &str) -> Result<Timestamp, DatetimeError> {
+    // jiff accepts many more ISO 8601 forms, such as `2030-01-01T00Z`, which the RFC forbids.
+    if !has_rfc3339_shape(text) {
+        return Err(DatetimeError::new("not in the format YYYY-MM-DDThh:mm:ssZ"));
+    }
+
+    let pieces = Pieces::parse(text).map_err(|e| DatetimeError::new(e.to_string()))?;
+    let (Some(time), Some(offset)) = (pieces.time(), pieces.to_numeric_offset()) else {
+        return Err(DatetimeError::new("missing time or offset"));
+    };
+
+    // Years have four digits, so this only fails for the last hours of the year 9999. Such values
+    // are valid, and used for files that never expire.
+    Ok(offset
+        .to_timestamp(pieces.date().to_datetime(time))
+        .unwrap_or(Timestamp::MAX))
+}
+
+/// Checks the layout of an RFC 3339 date and time, but not the range of its components. The colon
+/// in the offset is optional, for leniency.
+fn has_rfc3339_shape(text: &str) -> bool {
+    fn matches(text: &str, shape: &str) -> bool {
+        text.len() == shape.len()
+            && text.bytes().zip(shape.bytes()).all(|(byte, expected)| match expected {
+                b'0' => byte.is_ascii_digit(),
+                b'T' => matches!(byte, b'T' | b't' | b' '),
+                _ => byte == expected,
+            })
+    }
+
+    let Some((datetime, rest)) = text.split_at_checked("0000-00-00T00:00:00".len()) else {
+        return false;
+    };
+
+    let offset = match rest.strip_prefix('.') {
+        Some(fraction) => {
+            let offset = fraction.trim_start_matches(|c: char| c.is_ascii_digit());
+            if offset.len() == fraction.len() {
+                return false;
+            }
+            offset
+        }
+        None => rest,
+    };
+
+    matches(datetime, "0000-00-00T00:00:00")
+        && (offset.eq_ignore_ascii_case("Z")
+            || offset
+                .strip_prefix(['+', '-'])
+                .is_some_and(|o| o < "24" && (matches(o, "00:00") || matches(o, "0000"))))
+}
+
 /// The [Expires field](https://www.rfc-editor.org/rfc/rfc9116#name-expires) represents the date and time after which the security.txt file is considered stale
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
 pub struct ExpiresField {
     /// The date and time from which the security.txt file is considered stale
-    pub datetime: DateTime<Utc>,
+    ///
+    /// Values past [`Timestamp::MAX`], which lies on 9999-12-30, are clamped to it.
+    pub datetime: Timestamp,
 
     // Cached `Display` output, so that `valuable::Valuable::as_value` can hand out a borrowed string.
     #[cfg_attr(feature = "serde", serde(skip))]
@@ -105,17 +160,14 @@ pub struct ExpiresField {
 }
 
 impl ExpiresField {
-    pub(crate) fn new(datetime: &str, now: DateTime<Utc>) -> Result<Self, ParseError> {
-        let datetime: DateTime<Utc> = datetime
-            .trim()
-            .parse()
-            .map_err(|source| ParseError::InvalidDatetime { source })?;
+    pub(crate) fn new(datetime: &str, now: Timestamp) -> Result<Self, ParseError> {
+        let datetime = parse_datetime(datetime.trim()).map_err(|source| ParseError::InvalidDatetime { source })?;
 
         if datetime < now {
             return Err(ParseError::ExpiresFieldExpired);
         }
 
-        let rendered = datetime.to_rfc3339();
+        let rendered = datetime.display_with_offset(Offset::UTC).to_string();
 
         Ok(Self { datetime, rendered })
     }
@@ -249,7 +301,7 @@ mod tests {
 
     #[test]
     fn test_expires_field_display() {
-        let now = DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z").unwrap().into();
+        let now = "2020-01-01T00:00:00Z".parse().unwrap();
         let field = ExpiresField::new("2020-06-01T02:00:00+02:00", now).unwrap();
         assert_eq!(field.to_string(), "2020-06-01T00:00:00+00:00");
     }
@@ -265,7 +317,7 @@ mod tests {
     fn test_valuable_matches_display() {
         use valuable::Valuable;
 
-        let now = DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z").unwrap().into();
+        let now = "2020-01-01T00:00:00Z".parse().unwrap();
         let contact = ContactField::new("https://example.com/security").unwrap();
         let expires = ExpiresField::new("2020-06-01T02:00:00+02:00", now).unwrap();
         let languages = PreferredLanguagesField::new("en,  FR").unwrap();
@@ -289,7 +341,7 @@ mod tests {
 
     #[test]
     fn test_expires_field_errors() {
-        let now = DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z").unwrap().into();
+        let now = "2020-01-01T00:00:00Z".parse().unwrap();
         assert!(matches!(
             ExpiresField::new("tomorrow", now),
             Err(ParseError::InvalidDatetime { .. })
@@ -298,6 +350,56 @@ mod tests {
             ExpiresField::new("2019-12-31T00:00:00Z", now),
             Err(ParseError::ExpiresFieldExpired)
         );
+    }
+
+    #[test]
+    fn test_parse_datetime() {
+        for (text, expected) in [
+            ("2030-01-01T00:00:00Z", "2030-01-01T00:00:00Z"),
+            ("2030-01-01t00:00:00z", "2030-01-01T00:00:00Z"),
+            ("2030-01-01 00:00:00.52Z", "2030-01-01T00:00:00.52Z"),
+            ("2030-01-01T00:00:00-02:00", "2030-01-01T02:00:00Z"),
+            ("2030-01-01T00:00:00+0200", "2029-12-31T22:00:00Z"),
+            ("2030-06-30T23:59:60Z", "2030-06-30T23:59:59Z"),
+        ] {
+            assert_eq!(parse_datetime(text), Ok(expected.parse().unwrap()), "{text}");
+        }
+    }
+
+    #[test]
+    fn test_parse_datetime_clamps_end_of_year_9999() {
+        for text in [
+            "9999-12-31T00:00:00Z",
+            "9999-12-31T23:59:59Z",
+            "9999-12-31T23:59:59-12:00",
+        ] {
+            assert_eq!(parse_datetime(text), Ok(Timestamp::MAX), "{text}");
+        }
+    }
+
+    #[test]
+    fn test_parse_datetime_rejects_non_rfc3339() {
+        for text in [
+            "",
+            "2030-01-01",
+            "2030-01-01T00:00:00",
+            "2030-01-01T00Z",
+            "2030-01-01T00:00Z",
+            "20300101T000000Z",
+            "2030-01-01T00:00:00.Z",
+            "2030-01-01T00:00:00,5Z",
+            "2030-01-01T00:00:00+02",
+            "2030-01-01T00:00:00+24:00",
+            "2030-01-01T00:00:00+01:00:30",
+            "2030-01-01T00:00:00Z[UTC]",
+            "2030-01-01T00:00:00+01:00[Europe/Berlin]",
+            "2030-02-30T00:00:00Z",
+            "2030-01-01T24:00:00Z",
+            "9999-12-32T00:00:00Z",
+            "2030-01-01T00:00:0\u{e9}Z",
+        ] {
+            assert!(parse_datetime(text).is_err(), "{text}");
+        }
     }
 
     #[test]
