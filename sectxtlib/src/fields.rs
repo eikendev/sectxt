@@ -377,6 +377,8 @@ mod tests {
         }
     }
 
+    // RFC 9116 requires the date and time format defined in RFC 3339:
+    // https://www.rfc-editor.org/rfc/rfc9116.html#section-2.5.5-1
     #[test]
     fn test_parse_datetime_rejects_non_rfc3339() {
         for text in [
