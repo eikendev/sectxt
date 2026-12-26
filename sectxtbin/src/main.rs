@@ -41,7 +41,7 @@ async fn process_line(line: String, client: &Client, options: &SecurityTxtOption
     if !line.starts_with("http") {
         line = format!("https://{line}");
     }
-    let website = Website::try_from(&line[..]);
+    let website = line.parse::<Website>();
 
     match website {
         Ok(website) => website.get_status(client, options, quiet).await,

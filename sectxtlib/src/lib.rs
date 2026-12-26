@@ -38,15 +38,15 @@
 //! [`SecurityTxtOptions`]:
 //!
 //! ```
-//! use chrono::{TimeZone, Utc};
+//! use jiff::Timestamp;
 //! use sectxtlib::{SecurityTxt, SecurityTxtOptions};
 //!
 //! let text = "Contact: https://example.com/security\nExpires: 2020-06-01T00:00:00Z\n";
-//! let options = SecurityTxtOptions::new().with_now(Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap());
+//! let options = SecurityTxtOptions::new().with_now("2020-01-01T00:00:00Z".parse::<Timestamp>()?);
 //!
 //! let sectxt = SecurityTxt::parse_with(text, &options)?;
-//! assert_eq!(sectxt.expires.datetime, Utc.with_ymd_and_hms(2020, 6, 1, 0, 0, 0).unwrap());
-//! # Ok::<(), sectxtlib::ParseError>(())
+//! assert_eq!(sectxt.expires.datetime, "2020-06-01T00:00:00Z".parse::<Timestamp>()?);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 #![warn(missing_docs)]
@@ -63,25 +63,26 @@ pub use fields::{
     AcknowledgmentsField, CanonicalField, ContactField, CsafField, EncryptionField, ExpiresField, ExtensionField,
     HiringField, PolicyField, PreferredLanguagesField,
 };
-pub use parse_error::ParseError;
+pub use parse_error::{DatetimeError, ParseError};
 pub use securitytxt::SecurityTxt;
 pub use securitytxt_options::SecurityTxtOptions;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Datelike, Duration, SecondsFormat, TimeZone, Utc};
+    use jiff::{SignedDuration, Timestamp, civil, tz::Offset};
     use std::{fs, path::PathBuf};
 
     const URL: &str = "https://securitytxt.org/";
     const INSECURE_URL: &str = "http://securitytxt.org/";
 
-    fn some_datetime() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2023-01-01T08:19:03.000Z").unwrap().into()
+    fn some_datetime() -> Timestamp {
+        "2023-01-01T08:19:03.000Z".parse().unwrap()
     }
 
     fn future_expires_str() -> String {
-        (Utc::now() + Duration::days(365)).to_rfc3339_opts(SecondsFormat::Millis, true)
+        let expires = Timestamp::now() + SignedDuration::from_hours(365 * 24);
+        format!("{expires:.3}")
     }
 
     fn expires_dt(expires: &str) -> ExpiresField {
@@ -376,23 +377,23 @@ abcdefABCDEF/+==\r
 
     #[test]
     fn test_expires_non_z_time() {
-        let next_year = Utc::now().year() + 1;
+        let next_year = Offset::UTC.to_datetime(Timestamp::now()).year() + 1;
         let test_times = [
             (
                 format!("{next_year}-08-30T00:00:00+00:00"),
-                Utc.with_ymd_and_hms(next_year, 8, 30, 0, 0, 0),
+                civil::datetime(next_year, 8, 30, 0, 0, 0, 0),
             ),
             (
                 format!("{next_year}-08-30T12:34:56+00:00"),
-                Utc.with_ymd_and_hms(next_year, 8, 30, 12, 34, 56),
+                civil::datetime(next_year, 8, 30, 12, 34, 56, 0),
             ),
             (
                 format!("{next_year}-08-30T02:00:00+02:00"),
-                Utc.with_ymd_and_hms(next_year, 8, 30, 0, 0, 0),
+                civil::datetime(next_year, 8, 30, 0, 0, 0, 0),
             ),
             (
                 format!("{next_year}-08-30T02:00:00-02:00"),
-                Utc.with_ymd_and_hms(next_year, 8, 30, 4, 0, 0),
+                civil::datetime(next_year, 8, 30, 4, 0, 0, 0),
             ),
         ];
 
@@ -414,12 +415,7 @@ abcdefABCDEF/+==\r
 
             let parsed: SecurityTxt = file.parse().unwrap();
             assert_eq!(parsed, sec);
-            let expected_dt = expected_dt.single().unwrap();
-            assert_eq!(parsed.expires.datetime.timestamp(), expected_dt.timestamp());
-            assert_eq!(
-                parsed.expires.datetime.timestamp_subsec_millis(),
-                expected_dt.timestamp_subsec_millis()
-            );
+            assert_eq!(Offset::UTC.to_datetime(parsed.expires.datetime), *expected_dt);
         }
     }
 }

@@ -5,13 +5,12 @@ authors = ["eikendev"]
 edition = "2024"
 rust-version = "1.85" # Required by edition 2024.
 description = "A tool for working with security.txt files as specified in RFC 9116"
-homepage = "https://github.com/eikendev/sectxt"
 repository = "https://github.com/eikendev/sectxt"
 readme = "README.md"
 license = "ISC"
 
 [dependencies]
-sectxtlib = { path = "../sectxtlib", version = "0.5.0" }
+sectxtlib = { path = "../sectxtlib", version = "0.6.0" }
 anyhow = "1.0.102"
 argh = "0.1.19"
 futures = "0.3.32"

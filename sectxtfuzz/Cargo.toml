@@ -5,7 +5,6 @@ authors = ["eikendev"]
 edition = "2024"
 rust-version = "1.85" # Required by edition 2024.
 description = "A fuzzer for sectxtlib"
-homepage = "https://github.com/eikendev/sectxt"
 repository = "https://github.com/eikendev/sectxt"
 readme = "README.md"
 license = "ISC"
@@ -13,4 +12,4 @@ publish = false
 
 [dependencies]
 afl = "*"
-sectxtlib = { path = "../sectxtlib", version = "0.5.0" }
+sectxtlib = { path = "../sectxtlib", version = "0.6.0" }

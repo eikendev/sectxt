@@ -2,7 +2,7 @@ use super::network::{is_file_present, is_securitytxt};
 use super::status::Status;
 use anyhow::{Context, Result};
 use sectxtlib::SecurityTxtOptions;
-use std::convert::TryFrom;
+use std::str::FromStr;
 use tracing::info;
 use url::Url;
 use valuable::Valuable;
@@ -59,10 +59,10 @@ impl Website {
     }
 }
 
-impl TryFrom<&str> for Website {
-    type Error = anyhow::Error;
+impl FromStr for Website {
+    type Err = anyhow::Error;
 
-    fn try_from(s: &str) -> Result<Self> {
+    fn from_str(s: &str) -> Result<Self> {
         let url = Url::parse(s).context("unable to parse input as URL")?;
         let host = url.host_str().context("cannot parse hostname in input")?;
 

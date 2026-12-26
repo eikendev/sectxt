@@ -1,5 +1,21 @@
 use thiserror::Error;
 
+/// The reason a date and time was rejected
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[error("{message}")]
+pub struct DatetimeError {
+    // The error of the date and time library is kept as text, since it does not implement `Eq`.
+    message: String,
+}
+
+impl DatetimeError {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+}
+
 /// The reason a security.txt file was rejected
 ///
 /// Parsing stops at the first problem, so a file with several problems reports only one of them.
@@ -27,7 +43,7 @@ pub enum ParseError {
     InvalidDatetime {
         /// The underlying date and time error
         #[source]
-        source: chrono::format::ParseError,
+        source: DatetimeError,
     },
     /// The "Preferred-Languages" field contains a tag that is not a valid
     /// [RFC 5646](https://www.rfc-editor.org/rfc/rfc5646) language tag

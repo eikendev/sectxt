@@ -168,16 +168,17 @@ impl SecurityTxt {
     /// # Examples
     ///
     /// ```
-    /// use chrono::{TimeZone, Utc};
+    /// use jiff::Timestamp;
     /// use sectxtlib::{ParseError, SecurityTxt, SecurityTxtOptions};
     ///
     /// let text = "Contact: https://example.com/security\nExpires: 2020-06-01T00:00:00Z\n";
     ///
-    /// let before = SecurityTxtOptions::new().with_now(Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap());
+    /// let before = SecurityTxtOptions::new().with_now("2020-01-01T00:00:00Z".parse::<Timestamp>()?);
     /// assert!(SecurityTxt::parse_with(text, &before).is_ok());
     ///
-    /// let after = SecurityTxtOptions::new().with_now(Utc.with_ymd_and_hms(2021, 1, 1, 0, 0, 0).unwrap());
+    /// let after = SecurityTxtOptions::new().with_now("2021-01-01T00:00:00Z".parse::<Timestamp>()?);
     /// assert_eq!(SecurityTxt::parse_with(text, &after), Err(ParseError::ExpiresFieldExpired));
+    /// # Ok::<(), jiff::Error>(())
     /// ```
     pub fn parse_with(text: &str, options: &SecurityTxtOptions) -> Result<Self, ParseError> {
         // The grammar in RFC 9116 is `body = signed / unsigned`, and a signed body always opens
